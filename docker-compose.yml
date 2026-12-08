@@ -1,0 +1,91 @@
+
+services:
+  db:
+    image: postgres:16
+    container_name: week7-compose-db
+    environment:
+      POSTGRES_USER: week7_user
+      POSTGRES_PASSWORD: week7_password
+      POSTGRES_DB: week7_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U week7_user -d week7_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - week7-network
+
+  redis:
+    image: redis:7
+    container_name: week7-compose-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - week7-network
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: week7-qdrant
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    networks:
+      - week7-network
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: week7-api
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://week7_user:week7_password@db:5432/week7_db
+      REDIS_URL: redis://redis:6379/0
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - week7-network
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: week7-worker
+    command: celery -A app.celery_worker.celery_app worker --loglevel=info
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://week7_user:week7_password@db:5432/week7_db
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - week7-network
+
+volumes:
+  postgres_data:
+  qdrant_data:
+
+networks:
+  week7-network:
+    driver: bridge
